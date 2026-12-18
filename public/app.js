@@ -6,10 +6,11 @@ const content = $('#content');
 const navigation = $('#navigation');
 const routes = new Map(tools.map(tool => [tool.id, tool]));
 const cats = new Map(groups.map(([key, label, glyph]) => [key, {label, glyph}]));
-const shortcuts = ['merge', 'split', 'compress', 'pdf-word', 'pdf-excel', 'pdf-powerpoint', 'edit', 'organize', 'markdown-pdf'];
+const shortcuts = ['merge', 'split-extract', 'organize', 'compress', 'edit', 'pdf-office', 'office-pdf', 'protect-unlock'];
 const helpDialog = $('#help-dialog');
+const cmdDialog = $('#cmd-dialog');
 const railScrim = $('#rail-scrim');
-const limit = 100 * 1024 * 1024;
+const limit = 500 * 1024 * 1024;
 const codeExtensions = /\.(md|markdown|mdx|txt|py|pyw|js|mjs|cjs|ts|tsx|jsx|css|scss|json|yaml|yml|toml|sql|sh|bash|zsh|ps1|java|c|h|cpp|cc|hpp|cs|go|rs|rb|php|swift|kt|xml|ini|cfg|conf|diff|patch|r|lua|dart)$/i;
 let state, stagedFiles, search = '', homeFilter = 'all', serial = 0, capabilitiesPromise;
 
@@ -24,6 +25,65 @@ $('#close-help').addEventListener('click', () => helpDialog.close());
 helpDialog.addEventListener('click', event => { if (event.target === helpDialog) helpDialog.close(); });
 $('#menu').addEventListener('click', () => setMenuOpen(!document.body.classList.contains('menu-open')));
 railScrim.addEventListener('click', () => setMenuOpen(false));
+
+const themeColors = {aubergine:'#2D1E2F', riso:'#1E2433', dark:'#141918'};
+function applyTheme(theme) {
+  const chosen = themeColors[theme] ? theme : 'aubergine';
+  if (chosen === 'aubergine') delete document.documentElement.dataset.theme;
+  else document.documentElement.dataset.theme = chosen;
+  document.querySelectorAll('[data-theme-pick]').forEach(btn => {
+    const active = btn.dataset.themePick === chosen;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-pressed', String(active));
+  });
+  $('meta[name="theme-color"]')?.setAttribute('content', themeColors[chosen]);
+  try { localStorage.setItem('paperwork-theme', chosen); } catch {}
+}
+document.querySelectorAll('[data-theme-pick]').forEach(btn => btn.addEventListener('click', () => applyTheme(btn.dataset.themePick)));
+try { applyTheme(localStorage.getItem('paperwork-theme') || 'aubergine'); } catch { applyTheme('aubergine'); }
+
+let cmdIndex = 0;
+function renderCmd(query = '') {
+  const words = query.toLowerCase().trim().split(/\s+/).filter(Boolean);
+  const matches = tools.filter(t => words.every(w => `${t.title} ${t.description} ${cats.get(t.group)?.label || ''}`.toLowerCase().includes(w)));
+  cmdIndex = Math.min(cmdIndex, Math.max(0, matches.length - 1));
+  const list = $('#cmd-list');
+  list.innerHTML = matches.length ? matches.map((t, i) => `<button type="button" class="cmd-item${i === cmdIndex ? ' active' : ''}" data-cmd-id="${t.id}" role="option" aria-selected="${i === cmdIndex}">
+    <span class="cmd-item-icon">${icon(t.icon, 17)}</span>
+    <span class="cmd-item-copy"><strong>${escape(t.title)}</strong><small>${escape(t.description)}</small></span>
+  </button>`).join('') : '<div class="cmd-empty">No matching PDF tools found.</div>';
+  list.querySelectorAll('[data-cmd-id]').forEach(btn => btn.addEventListener('click', () => {
+    cmdDialog.close();
+    location.hash = `tool/${btn.dataset.cmdId}`;
+  }));
+}
+function openCmd() {
+  cmdIndex = 0;
+  const input = $('#cmd-input');
+  input.value = '';
+  renderCmd('');
+  cmdDialog.showModal();
+  input.focus();
+}
+$('#cmd-open').addEventListener('click', openCmd);
+cmdDialog.addEventListener('click', event => { if (event.target === cmdDialog) cmdDialog.close(); });
+$('#cmd-input').addEventListener('input', event => { cmdIndex = 0; renderCmd(event.target.value); });
+$('#cmd-input').addEventListener('keydown', event => {
+  const items = [...$('#cmd-list').querySelectorAll('[data-cmd-id]')];
+  if (!items.length) return;
+  if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+    event.preventDefault();
+    cmdIndex = (cmdIndex + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+    items.forEach((el, i) => {
+      el.classList.toggle('active', i === cmdIndex);
+      el.setAttribute('aria-selected', String(i === cmdIndex));
+    });
+    items[cmdIndex].scrollIntoView({block:'nearest'});
+  } else if (event.key === 'Enter') {
+    event.preventDefault();
+    items[cmdIndex]?.click();
+  }
+});
 
 function escape(text = '') {
   return String(text ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
@@ -74,25 +134,25 @@ function homeDestination(files) {
   if (names.every(name => /\.pdf$/.test(name))) return files.length > 1 ? 'merge' : 'edit';
   if (names.length !== 1) return '';
   if (codeExtensions.test(names[0])) return 'markdown-pdf';
-  const types = [[/\.(docx?|odt)$/,'word-pdf'],[/\.(xlsx?|ods)$/,'excel-pdf'],[/\.(pptx?|odp)$/,'powerpoint-pdf'],[/\.html?$/,'html-pdf']];
+  const types = [[/\.(docx?|odt|xlsx?|ods|pptx?|odp)$/,'office-pdf']];
   return types.find(([pattern]) => pattern.test(names[0]))?.[1];
 }
 
 function card(tool) {
-  const groupLabel = cats.get(tool.group)?.label || 'Workflow';
   return `<a href="#tool/${tool.id}" class="tool-card ${tool.group}">
-    <div class="tool-card-top">
-      <span class="tool-symbol">${icon(tool.icon,22)}</span>
-      <span class="tool-badge">${escape(groupLabel)}</span>
-      <span class="tool-arrow" aria-hidden="true">${icon('arrowRight',16)}</span>
-    </div>
-    <strong>${escape(tool.title)}</strong><span class="tool-description">${escape(tool.description)}</span>
+    <span class="tool-symbol">${icon(tool.icon,20)}</span>
+    <span class="tool-body">
+      <strong>${escape(tool.title)}</strong>
+      <span class="tool-description">${escape(tool.description)}</span>
+    </span>
+    <span class="tool-arrow" aria-hidden="true">${icon('arrowRight',16)}</span>
   </a>`;
 }
 
 function renderLibrary(category) {
   const group = cats.get(category);
   const filterTabs = !category ? `<div class="filter-bar" role="group" aria-label="Filter tools by category">
+    <span class="filter-glider" aria-hidden="true"></span>
     <button type="button" class="filter-chip${homeFilter === 'all' ? ' active' : ''}" data-filter="all" aria-pressed="${homeFilter === 'all'}">All</button>
     ${groups.map(([key, label]) => `<button type="button" class="filter-chip${homeFilter === key ? ' active' : ''}" data-filter="${key}" aria-pressed="${homeFilter === key}">${escape(label)}</button>`).join('')}
     <button type="button" class="filter-chip${homeFilter === 'workflow' ? ' active' : ''}" data-filter="workflow" aria-pressed="${homeFilter === 'workflow'}">Workflows</button>
@@ -115,24 +175,58 @@ function renderLibrary(category) {
         <div class="search">${icon('search',19)}<input id="search" type="search" placeholder="Find a tool" aria-label="Find a tool" value="${escape(search)}"><kbd>/</kbd></div>
       </div>
       ${filterTabs}
-      <div id="catalog" class="tool-grid"></div>
+      ${category ? `<div class="ferris-wrap">
+        <div class="conveyor-head"><span class="conveyor-hint">Ferris wheel · hover to pause · drag or spin</span>
+          <div class="conveyor-controls">
+            <button type="button" class="conveyor-btn" id="belt-prev" aria-label="Spin wheel left">${icon('back',17)}</button>
+            <button type="button" class="conveyor-btn ferris-toggle" id="wheel-toggle" aria-pressed="false">Pause</button>
+            <button type="button" class="conveyor-btn" id="belt-next" aria-label="Spin wheel right">${icon('next',17)}</button>
+          </div>
+        </div>
+        <div class="ferris-stage" id="ferris-stage">
+          <svg class="ferris-frame" id="ferris-frame" aria-hidden="true">
+            <g id="ferris-legs"></g>
+            <circle class="ferris-rim" id="ferris-rim"></circle>
+            <circle class="ferris-rim-mid" id="ferris-rim-mid"></circle>
+            <circle class="ferris-rim-inner" id="ferris-rim-inner"></circle>
+            <g id="ferris-spokes"></g>
+            <circle class="ferris-hub-outer" id="ferris-hub-outer" r="20"></circle>
+            <circle class="ferris-hub" id="ferris-hub" r="9"></circle>
+          </svg>
+          <div id="catalog" class="tool-grid ferris-wheel"></div>
+        </div>
+      </div>` : '<div id="catalog" class="tool-grid"></div>'}
     </section>
     <footer class="footer"><a href="#tools">Paperwork</a><span>${icon('shield',16)} Local processing</span></footer>`;
   const input = $('#search');
+  let refreshWheel = null;
   const show = () => {
     const words = input.value.toLowerCase().trim().split(/\s+/).filter(Boolean);
     const activeGroup = category || (words.length || homeFilter === 'all' ? '' : homeFilter);
-    const visible = tools.filter(tool => (!activeGroup || tool.group === activeGroup) && words.every(word =>
-      `${tool.title} ${tool.description} ${cats.get(tool.group)?.label || ''}`.toLowerCase().includes(word)));
-    if (!words.length && !activeGroup) visible.sort((a,b) => {
-      const rank = t => shortcuts.includes(t.id) ? shortcuts.indexOf(t.id) : shortcuts.length;
-      return rank(a) - rank(b);
-    });
-    $('#result-count').textContent = `${visible.length} ${visible.length === 1 ? 'tool' : 'tools'}`;
+    const essentialsOnly = !category && !words.length && homeFilter === 'all';
+    const visible = essentialsOnly
+      ? shortcuts.map(id => routes.get(id)).filter(Boolean)
+      : tools.filter(tool => (!activeGroup || tool.group === activeGroup) && words.every(word =>
+          `${tool.title} ${tool.description} ${cats.get(tool.group)?.label || ''}`.toLowerCase().includes(word)));
+    $('#result-count').textContent = essentialsOnly
+      ? `${visible.length} essentials · search or pick a category for all ${tools.length}`
+      : `${visible.length} ${visible.length === 1 ? 'tool' : 'tools'}`;
     $('#catalog').innerHTML = visible.length ? visible.map(card).join('') :
       '<div class="empty"><h3>No tools found</h3><p>Try “merge”, “markdown”, “Word”, or another format.</p></div>';
+    refreshWheel?.();
   };
   input.addEventListener('input', () => { search = input.value; show(); });
+  const syncFilterPill = () => {
+    const bar = $('.filter-bar');
+    const active = bar?.querySelector('.filter-chip.active');
+    const glider = bar?.querySelector('.filter-glider');
+    if (!bar || !active || !glider) return;
+    const left = active.offsetLeft;
+    const top = active.offsetTop;
+    const right = Math.max(0, bar.clientWidth - (left + active.offsetWidth));
+    const bottom = Math.max(0, bar.clientHeight - (top + active.offsetHeight));
+    glider.style.clipPath = `inset(${top}px ${right}px ${bottom}px ${left}px round 999px)`;
+  };
   document.querySelectorAll('[data-filter]').forEach(chip => chip.addEventListener('click', () => {
     homeFilter = chip.dataset.filter;
     document.querySelectorAll('[data-filter]').forEach(btn => {
@@ -140,9 +234,178 @@ function renderLibrary(category) {
       btn.classList.toggle('active', selected);
       btn.setAttribute('aria-pressed', String(selected));
     });
+    syncFilterPill();
     show();
   }));
+  requestAnimationFrame(syncFilterPill);
+  window.addEventListener('resize', syncFilterPill, {passive: true});
   show();
+  if (category) {
+    const stage = $('#ferris-stage');
+    const wheel = $('#catalog');
+    const legsGroup = $('#ferris-legs');
+    const rim = $('#ferris-rim');
+    const rimMid = $('#ferris-rim-mid');
+    const rimInner = $('#ferris-rim-inner');
+    const spokesGroup = $('#ferris-spokes');
+    const hubOuter = $('#ferris-hub-outer');
+    const hub = $('#ferris-hub');
+    const toggle = $('#wheel-toggle');
+    const prev = $('#belt-prev');
+    const next = $('#belt-next');
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    let phase = 0, impulse = 0, userPaused = reduced, hoverPaused = false, dragging = false, dragX = 0, lastTime = performance.now();
+    let cards = [];
+    const buildWheelGeometry = (cx, cy, r, h) => {
+      const count = 16;
+      const innerR = Math.max(48, r - 24);
+      const midR = (r + innerR) / 2;
+      const legY = h - 16;
+      const legSpread = Math.min(r * 0.65, 170);
+      legsGroup.innerHTML = `<line class="ferris-leg" x1="${cx.toFixed(1)}" y1="${cy.toFixed(1)}" x2="${(cx - legSpread).toFixed(1)}" y2="${legY.toFixed(1)}" />
+        <line class="ferris-leg" x1="${cx.toFixed(1)}" y1="${cy.toFixed(1)}" x2="${(cx + legSpread).toFixed(1)}" y2="${legY.toFixed(1)}" />
+        <line class="ferris-base" x1="${(cx - legSpread - 26).toFixed(1)}" y1="${legY.toFixed(1)}" x2="${(cx + legSpread + 26).toFixed(1)}" y2="${legY.toFixed(1)}" />`;
+      const trussPts = [];
+      const spokesHtml = Array.from({length: count}, (_, i) => {
+        const a = (i / count) * Math.PI * 2;
+        const aNext = ((i + 0.5) / count) * Math.PI * 2;
+        const xOut = Math.cos(a) * r, yOut = Math.sin(a) * r;
+        const xIn = Math.cos(a) * innerR, yIn = Math.sin(a) * innerR;
+        const xMid = Math.cos(aNext) * midR, yMid = Math.sin(aNext) * midR;
+        trussPts.push(`${xIn.toFixed(1)},${yIn.toFixed(1)} ${xMid.toFixed(1)},${yMid.toFixed(1)}`);
+        return `<line x1="0" y1="0" x2="${xOut.toFixed(1)}" y2="${yOut.toFixed(1)}" />`;
+      }).join('');
+      spokesGroup.innerHTML = `<polygon class="ferris-truss" points="${trussPts.join(' ')}" />${spokesHtml}`;
+    };
+    refreshWheel = () => {
+      cards = [...wheel.querySelectorAll('.tool-card')];
+      const hasCards = cards.length > 0;
+      $('#ferris-frame').style.opacity = hasCards ? '1' : '0.25';
+      prev.disabled = cards.length < 2;
+      next.disabled = cards.length < 2;
+    };
+    refreshWheel();
+    if (reduced) {
+      toggle.textContent = 'Play';
+      toggle.setAttribute('aria-pressed', 'true');
+    }
+    toggle?.addEventListener('click', () => {
+      userPaused = !userPaused;
+      toggle.textContent = userPaused ? 'Play' : 'Pause';
+      toggle.setAttribute('aria-pressed', String(userPaused));
+    });
+    prev?.addEventListener('click', () => { impulse -= 1.85; });
+    next?.addEventListener('click', () => { impulse += 1.85; });
+    stage.addEventListener('pointerenter', () => { hoverPaused = true; });
+    stage.addEventListener('pointerleave', () => { hoverPaused = false; dragging = false; });
+    stage.addEventListener('focusin', () => { hoverPaused = true; });
+    stage.addEventListener('focusout', () => { if (!stage.contains(document.activeElement)) hoverPaused = false; });
+    stage.addEventListener('wheel', event => {
+      if (cards.length < 2) return;
+      event.preventDefault();
+      phase += (event.deltaY + event.deltaX) * 0.0022;
+    }, {passive: false});
+    stage.addEventListener('pointerdown', event => {
+      if (event.target.closest('.tool-card') || event.button !== 0) return;
+      dragging = true;
+      dragX = event.clientX;
+      stage.setPointerCapture(event.pointerId);
+    });
+    stage.addEventListener('pointermove', event => {
+      if (!dragging) return;
+      const dx = event.clientX - dragX;
+      dragX = event.clientX;
+      phase += dx * 0.0045;
+    });
+    for (const ev of ['pointerup', 'pointercancel']) stage.addEventListener(ev, () => { dragging = false; });
+    let lastW = 0, lastR = 0;
+    const tick = (now) => {
+      if (!stage.isConnected) return;
+      const dt = Math.min(0.05, (now - lastTime) / 1000);
+      lastTime = now;
+      const moving = !userPaused && !hoverPaused && !dragging && cards.length > 1;
+      if (moving) phase += 0.16 * dt;
+      if (Math.abs(impulse) > 0.001) {
+        phase += impulse * dt;
+        impulse *= Math.pow(0.04, dt);
+      } else impulse = 0;
+      const W = stage.clientWidth;
+      const H = stage.clientHeight;
+      const cx = W / 2;
+      const cy = H - (W <= 720 ? 132 : 155);
+      const R = Math.min(285, Math.max(115, Math.min(W * 0.36, cy - 36)));
+      if (Math.abs(R - lastR) > 1 || Math.abs(W - lastW) > 1) {
+        lastR = R;
+        lastW = W;
+        const innerR = Math.max(48, R - 24);
+        rim.setAttribute('cx', cx); rim.setAttribute('cy', cy); rim.setAttribute('r', R);
+        rimMid.setAttribute('cx', cx); rimMid.setAttribute('cy', cy); rimMid.setAttribute('r', (R + innerR) / 2);
+        rimInner.setAttribute('cx', cx); rimInner.setAttribute('cy', cy); rimInner.setAttribute('r', innerR);
+        hubOuter.setAttribute('cx', cx); hubOuter.setAttribute('cy', cy);
+        hub.setAttribute('cx', cx); hub.setAttribute('cy', cy);
+        buildWheelGeometry(cx, cy, R, H);
+      }
+      const t = now / 1000;
+      const n = cards.length;
+      const rock = n > 1 && n <= 3 ? Math.sin(phase * 1.6) * 0.28 : 0;
+      const spokeAngleDeg = (n > 1 && n <= 3 ? rock : phase) * 180 / Math.PI;
+      spokesGroup.setAttribute('transform', `translate(${cx.toFixed(1)}, ${cy.toFixed(1)}) rotate(${spokeAngleDeg.toFixed(2)})`);
+      if (n === 1) {
+        const sway = reduced ? 0 : Math.sin(t * 1.4) * 1.5;
+        const hovered = cards[0].matches(':hover, :focus-visible');
+        cards[0].style.transform = `translate3d(${cx.toFixed(1)}px, ${(cy - R + 8).toFixed(1)}px, 0) translate(-50%, 0) rotate(${sway.toFixed(2)}deg) scale(${hovered ? 1.04 : 1})`;
+        cards[0].style.opacity = '1';
+        cards[0].style.visibility = 'visible';
+        cards[0].style.zIndex = '20';
+        cards[0].style.pointerEvents = 'auto';
+      } else if (n > 1 && n <= 3) {
+        const spread = n === 2 ? 1.04 : 0.82;
+        cards.forEach((el, i) => {
+          const a = (i - (n - 1) / 2) * spread + rock;
+          el.style.visibility = 'visible';
+          const x = cx + R * Math.sin(a);
+          const y = cy - R * Math.cos(a);
+          const edge = Math.min(1, Math.abs(a) / (Math.PI * 0.5));
+          const hovered = el.matches(':hover, :focus-visible');
+          const tilt = (a / (Math.PI * 0.5)) * 8 + (moving && !hovered ? Math.sin(t * 1.8 + i * 1.4) * 1.4 : 0);
+          const scale = (1 - edge * 0.06) * (hovered ? 1.06 : 1);
+          el.style.transform = `translate3d(${x.toFixed(1)}px, ${(y + 8).toFixed(1)}px, 0) translate(-50%, 0) rotate(${tilt.toFixed(2)}deg) scale(${scale.toFixed(3)})`;
+          el.style.opacity = '1';
+          el.style.zIndex = String(hovered ? 35 : Math.round((1 - edge) * 20));
+          el.style.pointerEvents = 'auto';
+        });
+      } else if (n > 3) {
+        const visibleArc = Math.PI * 0.74;
+        const step = Math.PI / 2.6;
+        const totalSpan = n * step;
+        cards.forEach((el, i) => {
+          let a = ((i * step + phase) % totalSpan + totalSpan) % totalSpan;
+          if (a > totalSpan / 2) a -= totalSpan;
+          const visible = Math.abs(a) <= visibleArc;
+          if (!visible) {
+            el.style.opacity = '0';
+            el.style.visibility = 'hidden';
+            el.style.pointerEvents = 'none';
+            el.style.zIndex = '0';
+            return;
+          }
+          el.style.visibility = 'visible';
+          const x = cx + R * Math.sin(a);
+          const y = cy - R * Math.cos(a);
+          const edge = Math.min(1, Math.abs(a) / (Math.PI * 0.5));
+          const hovered = el.matches(':hover, :focus-visible');
+          const tilt = (a / (Math.PI * 0.5)) * 8 + (moving && !hovered ? Math.sin(t * 1.8 + i * 1.4) * 1.4 : 0);
+          const scale = (1 - edge * 0.08) * (hovered ? 1.06 : 1);
+          el.style.transform = `translate3d(${x.toFixed(1)}px, ${(y + 8).toFixed(1)}px, 0) translate(-50%, 0) rotate(${tilt.toFixed(2)}deg) scale(${scale.toFixed(3)})`;
+          el.style.opacity = '1';
+          el.style.zIndex = String(hovered ? 35 : Math.round((1 - edge) * 20));
+          el.style.pointerEvents = 'auto';
+        });
+      }
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  }
   if (!category) {
     const begin = files => {
       if (!files.length) return;
@@ -210,7 +473,7 @@ function renderTool(tool) {
           <div id="drop" class="drop">
             <span class="drop-icon">${icon('upload',26)}</span>
             <strong>${tool.min === 1 && tool.max === 1 ? 'Drop a file here' : 'Drop files here'}</strong>
-            <p>${tool.accept === '.pdf' ? 'PDF files' : 'Supported files'} up to 100 MB total</p>
+            <p>${tool.accept === '.pdf' ? 'PDF files' : 'Supported files'} up to 500 MB total</p>
             <div class="drop-actions"><label class="button primary" for="file" tabindex="0">Choose ${tool.max > 1 ? 'files' : 'file'}</label>
             <span class="drop-compact-hint">${tool.max > 1 ? 'Drop more files or click to add' : 'Drop a different file to replace'}</span>
             ${tool.camera ? '<label class="button secondary" for="camera" tabindex="0">Use camera</label><input class="sr-only" tabindex="-1" id="camera" type="file" accept="image/*" capture="environment">' : ''}
@@ -297,7 +560,7 @@ function addFiles(files) {
     return;
   }
   if ([...current.map(entry => entry.file), ...files].reduce((sum, file) => sum + file.size, 0) > limit) {
-    message('Keep the combined files below 100 MB.', true);
+    message('Keep the combined files below 500 MB.', true);
     return;
   }
   state.files = [...current, ...files.map(file => ({file,id:++serial}))];
@@ -528,7 +791,7 @@ function renderOrder() {
 }
 
 const editActions = {
-  edit:[['edit-text','Edit existing text'],['text','Add text'],['image','Add image'],['shape','Rectangle'],
+  edit:[['edit-text','Edit existing text'],['text','Add text'],['stamp','Rubber stamp'],['image','Add image'],['shape','Rectangle'],
     ['ellipse','Ellipse'],['drawn','Freehand drawing'],['note','Note']],
   forms:[['text','Text field'],['checkbox','Checkbox'],['choice','Dropdown'],['listbox','List box']],
   sign:[['text','Type signature'],['drawn','Draw signature'],['image','Upload signature']],
@@ -603,6 +866,14 @@ function renderAction() {
   const body = $('#tool-action');
   const parts = [];
   if (action === 'edit-text') parts.push('<p class="panel-copy">Click text on the page to edit it.</p>');
+  if (action === 'stamp') {
+    parts.push('<div class="field"><label>Quick stamps</label><div class="stamp-presets">' +
+      ['APPROVED', 'CONFIDENTIAL', 'DRAFT', 'PAID', 'URGENT'].map(word =>
+        `<button type="button" class="stamp-pill" data-stamp-word="${word}">${word}</button>`).join('') +
+      '</div><small>Click a stamp to drop it on the page, or enter custom text below and click the page.</small></div>');
+    parts.push(field({key:'mark-text',label:'Custom stamp text',value:'APPROVED',max:40}));
+    parts.push(field({key:'mark-color',label:'Stamp ink',type:'color',value:'#B84A62'}));
+  }
   if (form || ['text','note'].includes(action)) parts.push(field({key:'mark-text',
     label:form ? 'Field name' : sign ? 'Signature name' : action === 'note' ? 'Note text' : 'Text',max:1000}));
   if (form && ['choice','listbox'].includes(action))
@@ -614,11 +885,19 @@ function renderAction() {
       parts.push(field({key:'mark-size',label:'Text size (pt)',type:'number',value:sign ? 28 : 16,min:5,max:120}));
       if (!sign) parts.push(field({key:'mark-style',label:'Typeface',choices:[['regular','Sans serif'],['bold','Bold'],['serif','Serif'],['italic','Italic']]}));
     }
-    parts.push(field({key:'mark-color',label:'Ink color',type:'color',value:'#18362e'}));
+    parts.push(field({key:'mark-color',label:'Ink color',type:'color',value:'#2D1E2F'}));
   }
   body.innerHTML = parts.join('');
   $('#place-center').hidden = !state.files[0]?.info || action === 'edit-text' || mode === 'redact' || mode === 'crop';
   if (action === 'drawn') initializeDrawing();
+  if (action === 'stamp') {
+    body.querySelectorAll('[data-stamp-word]').forEach(btn => btn.addEventListener('click', () => {
+      if (!state.files[0]?.info) { message('Upload a PDF first before placing a stamp.', true); return; }
+      const input = $('#option-mark-text');
+      if (input) input.value = btn.dataset.stampWord;
+      placeMark([.28, .38, .66, .51]);
+    }));
+  }
   if (mode === 'edit') refreshTextLayer();
 }
 
@@ -978,6 +1257,36 @@ function drawMarks(draft) {
   }));
 }
 
+function createStampBlob(label, color = '#B84A62') {
+  const text = (label || 'APPROVED').toUpperCase().slice(0, 28);
+  const canvas = document.createElement('canvas');
+  const ctx = canvas.getContext('2d');
+  ctx.font = '800 44px Manrope, "Segoe UI", sans-serif';
+  const textWidth = Math.ceil(ctx.measureText(text).width);
+  const boxW = Math.max(240, textWidth + 72);
+  const boxH = 112;
+  canvas.width = boxW + 40;
+  canvas.height = boxH + 40;
+  ctx.translate(canvas.width / 2, canvas.height / 2);
+  ctx.rotate(-0.07);
+  ctx.strokeStyle = color;
+  ctx.fillStyle = color;
+  ctx.globalAlpha = 0.88;
+  ctx.lineWidth = 6;
+  ctx.beginPath();
+  ctx.roundRect(-boxW / 2, -boxH / 2, boxW, boxH, 14);
+  ctx.stroke();
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.roundRect(-boxW / 2 + 10, -boxH / 2 + 10, boxW - 20, boxH - 20, 8);
+  ctx.stroke();
+  ctx.font = '800 44px Manrope, "Segoe UI", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, 0, 2);
+  return new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+}
+
 async function placeMark(area) {
   if (state.busy || !state.files[0]?.info) return;
   const job = state;
@@ -986,23 +1295,25 @@ async function placeMark(area) {
   const action = currentAction();
   const text = get('mark-text')?.trim();
   const mark = {page:state.page, rect:area, action, text, size:Number(get('mark-size') || 16), style:get('mark-style'),
-    color:get('mark-color') || '#18362e', choices:get('choices')};
+    color:get('mark-color') || '#2D1E2F', choices:get('choices')};
   if (state.marks.length >= 200) { message('This job supports up to 200 page changes.', true); return; }
-  if (state.tool.id !== 'forms' && ['text','note'].includes(action) && !text) {
+  if (state.tool.id !== 'forms' && ['text','note','stamp'].includes(action) && !text) {
     message('Enter text before placing the element.', true);
     return;
   }
   if (['choice','listbox'].includes(action) && !mark.choices?.trim()) { message('Enter choices for this field.', true); return; }
-  if (action === 'image' || action === 'drawn') {
+  if (action === 'image' || action === 'drawn' || action === 'stamp') {
     const drawing = $('#drawing');
     const asset = action === 'image' ? $('#option-mark-image')?.files[0] :
+      action === 'stamp' ? await createStampBlob(text, mark.color) :
       drawing?.dataset.drawn ? await new Promise(resolve => drawing.toBlob(resolve,'image/png')) : null;
     if (state !== job) return;
     if (!asset) { message(action === 'image' ? 'Choose an image first.' : 'Draw on the pad before placing it.',true); return; }
     if (asset.size > 12 * 1024 * 1024) { message('Use an image below 12 MB.',true); return; }
+    if (action === 'stamp') mark.action = 'image';
     mark.asset = `asset-${++serial}`;
     state.assets.set(mark.asset,asset);
-    if (action === 'image') state.previewUrls.set(mark.asset, URL.createObjectURL(asset));
+    if (mark.action === 'image') state.previewUrls.set(mark.asset, URL.createObjectURL(asset));
   }
   if (state.tool.id === 'crop') state.marks = [mark];
   else state.marks.push(mark);
@@ -1325,14 +1636,19 @@ async function run(event) {
   button.innerHTML = '<span class="spinner" aria-hidden="true"></span> Processing…';
   message('Working on your files…');
   try {
-    const response = await fetch(`/api/process/${tool.id}`,{method:'POST',body:data,signal:job.controller.signal});
+    const endpoint = tool.resolveTarget ? tool.resolveTarget(options, job.files) : tool.id;
+    data.set('options', JSON.stringify(options));
+    const response = await fetch(`/api/process/${endpoint}`,{method:'POST',body:data,signal:job.controller.signal});
     const blob = await responseData(response,'blob');
     if (state !== job) return;
     const name = response.headers.get('Content-Disposition')?.match(/filename="?([^";]+)"?/)?.[1] || 'paperwork-result';
     job.output = {url:URL.createObjectURL(blob), name};
     message();
-    $('#output').innerHTML = `<div class="result"><div class="result-status">${icon('check',19)}<strong>Ready to download</strong></div>
-    <p>${escape(name)} <span>${bytes(blob.size)}</span></p>
+    const inputSize = !(tool.sourceEditor && job.sourceDirty) ? job.files.reduce((sum, entry) => sum + entry.file.size, 0) : 0;
+    const savedPct = inputSize > 0 ? Math.round((1 - blob.size / inputSize) * 100) : 0;
+    const sizePill = inputSize > 0 ? `<div class="size-pill${savedPct > 0 ? ' saved' : ''}">${bytes(inputSize)} → ${bytes(blob.size)}${savedPct > 0 ? ` · ${savedPct}% smaller` : ''}</div>` : '';
+    $('#output').innerHTML = `<div class="result"><div class="result-status">${icon('check',19)}<strong>Ready to download</strong><span class="result-stamp" aria-hidden="true">READY</span></div>
+    <p>${escape(name)} <span>${bytes(blob.size)}</span></p>${sizePill}
     <a class="button secondary full" href="${job.output.url}" download="${escape(name)}">${icon('download',19)} Download result</a></div>`;
     $('#output a').focus();
   } catch (error) {
@@ -1348,13 +1664,19 @@ async function run(event) {
 }
 
 document.addEventListener('keydown', event => {
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+    event.preventDefault();
+    if (cmdDialog.open) cmdDialog.close();
+    else openCmd();
+    return;
+  }
   if (event.key === 'Escape' && document.body.classList.contains('menu-open')) {
     setMenuOpen(false);
     $('#menu').focus();
     return;
   }
   if (event.key === '/' && !event.ctrlKey && !event.metaKey && !event.altKey &&
-      !['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName) && $('#search') && !helpDialog.open) {
+      !['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName) && $('#search') && !helpDialog.open && !cmdDialog.open) {
     event.preventDefault();
     $('#search').focus();
   }
@@ -1365,3 +1687,26 @@ navigation.addEventListener('click', () => {
 });
 window.addEventListener('hashchange', render);
 render();
+
+(() => {
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches || window.matchMedia('(pointer: coarse)').matches) return;
+  const selector = '.button.primary, .button.light, .welcome-pill';
+  let active = null;
+  const reset = () => {
+    if (!active) return;
+    active.style.transform = '';
+    active = null;
+  };
+  document.addEventListener('pointermove', event => {
+    const target = event.target.closest(selector);
+    if (active && active !== target) reset();
+    if (!target || target.disabled) return;
+    active = target;
+    const rect = target.getBoundingClientRect();
+    const dx = Math.max(-7, Math.min(7, (event.clientX - rect.left - rect.width / 2) * 0.22));
+    const dy = Math.max(-5, Math.min(5, (event.clientY - rect.top - rect.height / 2) * 0.22));
+    target.style.transform = `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0)`;
+  });
+  document.addEventListener('pointerdown', reset);
+  window.addEventListener('blur', reset);
+})();

@@ -33,7 +33,7 @@ if os.environ.get("VERCEL"):
         trusted_hosts.append(vercel_url)
 
 app = Flask(__name__, static_folder="public", static_url_path="/static")
-app.config.update(MAX_CONTENT_LENGTH=105 * 1024 * 1024, MAX_FORM_PARTS=240,
+app.config.update(MAX_CONTENT_LENGTH=510 * 1024 * 1024, MAX_FORM_PARTS=240,
                   MAX_FORM_MEMORY_SIZE=1_000_000, TRUSTED_HOSTS=trusted_hosts)
 Image.MAX_IMAGE_PIXELS = 45_000_000
 
@@ -285,8 +285,8 @@ def process(tool):
         raise ToolError("The operation settings are invalid.")
     assets = {item.name: item.read() for name, item in request.files.items() if name != "files"}
     files = [(secure_filename(item.filename or "") or "document", item.read()) for item in uploads]
-    if sum(len(blob) for _, blob in files) + sum(map(len, assets.values())) > 100 * 1024 * 1024:
-        raise ToolError("Keep the combined files below 100 MB.")
+    if sum(len(blob) for _, blob in files) + sum(map(len, assets.values())) > 500 * 1024 * 1024:
+        raise ToolError("Keep the combined files below 500 MB.")
     default_name = secure_filename(str(options.get("title") or ""))[:75] or ("document" if tool == "markdown-pdf" else "web-page")
     basename = Path(files[0][0]).stem[:75] if files else default_name
     with tempfile.TemporaryDirectory(prefix="paperwork-") as temporary, ExitStack() as stack:
@@ -312,6 +312,7 @@ def process(tool):
 if __name__ == "__main__":
     from waitress import serve
     logging.basicConfig(level=logging.INFO)
+    logging.getLogger("waitress.queue").setLevel(logging.ERROR)
     port = int(os.environ.get("PAPERWORK_PORT", "8765"))
     print(f"Paperwork is running at http://127.0.0.1:{port}", flush=True)
     # PyMuPDF's native document operations must run on a single thread.

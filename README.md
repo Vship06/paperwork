@@ -14,7 +14,7 @@ python -m venv .venv
 .\.venv\Scripts\python.exe app.py
 ```
 
-On macOS or Linux, replace `.\.venv\Scripts\python.exe` with `.venv/bin/python`. Paperwork binds to loopback. It keeps uploaded files in job-scoped memory and temporary storage, and clears its temporary directory when the job ends. The browser retains generated results until you leave the tool or replace the result. The combined file limit is 100 MB and the PDF page limit is 500.
+On macOS or Linux, replace `.\.venv\Scripts\python.exe` with `.venv/bin/python`. Paperwork binds to loopback. It keeps uploaded files in job-scoped memory and temporary storage, and clears its temporary directory when the job ends. The browser retains generated results until you leave the tool or replace the result. The combined local file limit is 500 MB and the PDF page limit is 500.
 
 ## Processing options
 
