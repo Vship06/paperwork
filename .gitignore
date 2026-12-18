@@ -1,0 +1,6 @@
+.deps/
+.models/
+.venv/
+__pycache__/
+.test-output/
+*.log

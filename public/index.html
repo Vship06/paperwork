@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#f6f7f8">
+  <title>Paperwork | PDF workspace</title>
+  <meta name="description" content="Work with PDFs on your computer. Merge, edit, convert, and organize documents in Paperwork.">
+  <link rel="icon" href="/static/mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/style.css">
+  <script type="module" src="/static/app.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#content">Skip to main content</a>
+  <div class="shell">
+    <div class="rail-scrim" id="rail-scrim" hidden></div>
+    <aside class="rail" id="rail">
+      <a class="brand" href="#tools"><img src="/static/mark.svg" alt="" width="36" height="36">Paperwork<span>.</span></a>
+      <nav class="nav" aria-label="Workspace" id="navigation"></nav>
+      <div class="rail-foot"><span class="rail-icon" data-icon="shield"></span><div><strong>Local workspace</strong><small>Files stay on this computer</small></div></div>
+    </aside>
+    <div class="main">
+      <header class="topbar">
+        <button type="button" id="menu" class="icon-btn menu" aria-label="Toggle navigation" aria-controls="rail" aria-expanded="false" data-icon="menu"></button>
+        <div class="crumb" id="crumb">Workspace <span>/</span> <strong>All tools</strong></div>
+        <button type="button" class="top-link" id="help"><span data-icon="help"></span> Help</button>
+      </header>
+      <main id="content" class="content">
+        <noscript><p>Enable JavaScript to select files and run PDF tools.</p></noscript>
+      </main>
+    </div>
+  </div>
+  <dialog id="help-dialog" aria-labelledby="help-title">
+    <div class="dialog-head"><h2 id="help-title">Using Paperwork</h2><button class="icon-btn" type="button" id="close-help" aria-label="Close help" data-icon="x"></button></div>
+    <p>Choose a tool, add your files, then download the result. A page range can contain individual pages and ranges, for example <strong>1, 3-5</strong>.</p>
+    <p>Files are processed on this computer. Each job clears its working files when it finishes. The combined upload limit is 100 MB.</p>
+    <p>OCR uses installed language models. Translation uses a configured local Ollama model. Office conversion uses LibreOffice when available. Markdown &amp; Code to PDF renders styled documents locally.</p>
+  </dialog>
+</body>
+</html>
