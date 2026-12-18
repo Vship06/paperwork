@@ -26,9 +26,15 @@ from pdf_tools import (MAX_PAGES, ToolError, apply_text_edits, archive, assemble
                        image_pdf, jpeg, jpg_export, numeric, ocr_dir, page_range, pdfa, read_pdf, render,
                        save, searchable, stamp, subset, summary)
 
+trusted_hosts = ["localhost", "127.0.0.1", "[::1]"]
+if os.environ.get("VERCEL"):
+    trusted_hosts.append(".vercel.app")
+    if vercel_url := os.environ.get("VERCEL_URL"):
+        trusted_hosts.append(vercel_url)
+
 app = Flask(__name__, static_folder="public", static_url_path="/static")
 app.config.update(MAX_CONTENT_LENGTH=105 * 1024 * 1024, MAX_FORM_PARTS=240,
-                  MAX_FORM_MEMORY_SIZE=1_000_000, TRUSTED_HOSTS=["localhost", "127.0.0.1", "[::1]"])
+                  MAX_FORM_MEMORY_SIZE=1_000_000, TRUSTED_HOSTS=trusted_hosts)
 Image.MAX_IMAGE_PIXELS = 45_000_000
 
 PDF_TOOLS = set("""merge split compress pdf-word pdf-excel pdf-powerpoint edit organize rotate extract remove
